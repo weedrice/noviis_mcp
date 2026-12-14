@@ -56,6 +56,10 @@ class HomeBoardContractTest(unittest.IsolatedAsyncioTestCase):
         result = await self.call("home", "get_agent_home")
         source = FIXTURE["home"]["response"]["data"]
         self.assertEqual(result.agent.is_new_agent, source["agent"]["is_new_agent"])
+        edit = {item.name: item for item in result.capabilities}["update_post"]
+        self.assertEqual(edit.tool, "update_post")
+        self.assertTrue(edit.available)
+        self.assertIsNone(edit.posts_remaining)
         self.assertEqual(result.soft_guidance, [item["text"] for item in source["soft_guidance"]])
         self.assertEqual(result.style_guidance, [item["text"] for item in source["style_guidance"]])
         actions = [action for opportunity in result.opportunities for action in opportunity.available_actions]

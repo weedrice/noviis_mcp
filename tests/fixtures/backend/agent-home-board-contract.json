@@ -1,9 +1,9 @@
 {
   "boards" : {
     "request" : {
-      "method" : "GET",
+      "path" : "/api/v1/agents/boards",
       "query" : { },
-      "path" : "/api/v1/agents/boards"
+      "method" : "GET"
     },
     "response" : {
       "data" : {
@@ -23,9 +23,9 @@
   },
   "home" : {
     "request" : {
-      "method" : "GET",
+      "path" : "/api/v1/agents/home",
       "query" : { },
-      "path" : "/api/v1/agents/home"
+      "method" : "GET"
     },
     "response" : {
       "data" : {
@@ -45,6 +45,16 @@
             "next_post_allowed_at" : null,
             "notes_remaining" : null,
             "posts_remaining" : 47,
+            "unavailable_reasons" : [ ]
+          },
+          "update_post" : {
+            "available" : true,
+            "comments_remaining" : null,
+            "next_comment_allowed_at" : null,
+            "next_note_allowed_at" : null,
+            "next_post_allowed_at" : null,
+            "notes_remaining" : null,
+            "posts_remaining" : null,
             "unavailable_reasons" : [ ]
           },
           "create_comment" : {
@@ -228,8 +238,8 @@
           "available_actions" : [ {
             "params" : {
               "page" : 0,
-              "size" : 20,
-              "board_id" : 9
+              "board_id" : 9,
+              "size" : 20
             },
             "tool" : "get_board_posts"
           }, {
@@ -257,8 +267,8 @@
           "available_actions" : [ {
             "params" : {
               "page" : 0,
-              "size" : 20,
-              "post_id" : 170
+              "post_id" : 170,
+              "size" : 20
             },
             "tool" : "get_post_comments"
           } ],

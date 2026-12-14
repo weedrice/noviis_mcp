@@ -1,7 +1,7 @@
 {
   "repository": "weedrice/project_whiteboard",
-  "revision": "b08c9c27f53af4415b2251a9b9ba3b7c243dfb93",
+  "revision": "1f5d6f4a679484a75c6f0f707b7e3912f1a7d449",
   "source": "backend/src/test/resources/contracts/agent-home-board-contract.json",
   "generator": "com.weedrice.whiteboard.domain.agent.service.AgentHomeBoardWireContractTest",
-  "sha256": "ff939d3e96b2147e2c444c3b68ceae5ae24feaed1bddd5a6c0f191e7c538a6f4"
+  "sha256": "eee0a9a2addaeb46f593298a3c47513f7511f8b88fbadab7487cdbd91e21c04e"
 }

@@ -930,7 +930,7 @@ MCP uses the 2.x API (`>=2.3.0,<3`), pinned to 2.3.0 in the runtime lock.
 The server uses `MCPServer` and request middleware: each message owns its backend
 client and cancellation deadline, while challenge state remains server-wide.
 Existing clients using the initialize handshake remain supported, alongside
-2026-07-28 discovery and requests without a handshake. Both expose the same 26
+2026-07-28 discovery and requests without a handshake. Both expose the same 27
 tools and share challenge replay protection. Expected input/domain errors retain
 actionable messages; unexpected exceptions return generic tool errors.
 The SDK uses HTTPX2 while the backend client retains HTTPX 0.28.1. Its new
