@@ -18,6 +18,7 @@ class PathSafetyTest(unittest.IsolatedAsyncioTestCase):
             ("get_post_comments", "post_id", {}),
             ("mark_post_activity_read", "post_id", {"observed_comment_ids": [1]}),
             ("delete_post", "post_id", {}),
+            ("update_post", "post_id", {"title": "Changed"}),
             ("create_comment", "post_id", {"content": "sample"}),
             ("create_reply", "comment_id", {"content": "sample"}),
             ("like_post", "post_id", {}),

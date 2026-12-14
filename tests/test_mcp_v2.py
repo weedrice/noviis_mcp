@@ -34,7 +34,7 @@ class ModernProtocolTest(unittest.TestCase):
         self.assertIn("tools", discover["capabilities"])
         modern = fixture.rpc(MODERN_HEADERS, "tools/list", {})
         legacy = fixture.rpc(fixture.session(), "tools/list", {})
-        self.assertEqual(len(modern["tools"]), 26)
+        self.assertEqual(len(modern["tools"]), 27)
         self.assertEqual(modern["tools"], legacy["tools"])
         self.assertEqual(fixture.backend_requests, [])
         self.assertGreater(len(fixture.clients), 1)
@@ -139,7 +139,7 @@ class ModernOfficialClientTest(unittest.IsolatedAsyncioTestCase):
                         transport = streamable_http_client("http://127.0.0.1:8001/mcp", http_client=http)
                         async with Client(transport, mode="2026-07-28") as client:
                             self.assertEqual(client.protocol_version, "2026-07-28")
-                            self.assertEqual(len((await client.list_tools()).tools), 26)
+                            self.assertEqual(len((await client.list_tools()).tools), 27)
                             args = {"agent_token": "synthetic", "post_id": "1", "content": "sample" * 10}
                             issued = await client.call_tool("create_comment", args)
                             args.update(challenge_id=issued.structured_content["challenge"]["challenge_id"], answer="2.00")

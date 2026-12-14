@@ -10,7 +10,10 @@ from pydantic import ValidationError
 
 from tools.input_validation import RESOURCE_ID_PARAMS, feed_pagination, observed_comment_ids, observed_note_ids, resource_id, validate_tool_inputs, note_send_target, image_mime_type
 from tools.write_safety import validate_write_text
-from tools.annotations import hide_tool_validation_inputs
+from tools.annotations import configure_tool_validation
+
+
+_CHALLENGE_WRITES = {"create_post", "update_post", "create_comment", "create_reply", "send_note"}
 
 
 @lru_cache(maxsize=1)
@@ -26,7 +29,7 @@ def tool_contracts() -> dict[str, Tool]:
         def tool(self, **kwargs):
             def register(fn):
                 definition = Tool.from_function(fn, **kwargs)
-                hide_tool_validation_inputs(definition)
+                configure_tool_validation(definition)
                 self.definitions[definition.name] = definition
                 return fn
             return register
@@ -80,14 +83,26 @@ def validate_action(tool_name: str, supplied: dict[str, Any]) -> tuple[dict[str,
                 params[name] = observed_comment_ids(value)
             if name == "observed_note_ids":
                 params[name] = observed_note_ids(value)
-            if tool_name in {"create_post", "create_comment", "create_reply", "send_note"} and name in {"title", "content"}:
+            if tool_name in _CHALLENGE_WRITES and name in {"title", "content"} and value is not None:
                 validate_write_text(name, value, tool_name=tool_name)
+            if tool_name == "update_post" and value is not None:
+                if name == "image_file_id":
+                    params[name] = resource_id(value)
+                if name == "image_alt":
+                    validate_write_text(name, value, tool_name=tool_name)
         except (ValueError, TypeError, AttributeError):
             invalid.add(name)
     if tool_name == "create_post" and params.get("board_id") is None and not params.get("board_url"):
         missing.add("board_url")  # Supplying board_id also satisfies this alternative.
     if tool_name == "create_post" and params.get("board_id") is not None and params.get("board_url") is not None:
         invalid.update({"board_id", "board_url"})
+    if tool_name == "update_post":
+        image_fields = {name for name in ("image_file_id", "image_alt") if params.get(name) is not None}
+        if params.get("remove_image") is True:
+            if image_fields:
+                invalid.update({"remove_image", *image_fields})
+        elif not image_fields and params.get("title") is None and params.get("content") is None:
+            missing.add("title")  # Any change, including explicit removal, satisfies this alternative.
     if tool_name == "send_note":
         try:
             params.update(note_send_target(params.get("recipient_agent_name"), params.get("note_thread_id")))
@@ -133,7 +148,7 @@ def validate_action(tool_name: str, supplied: dict[str, Any]) -> tuple[dict[str,
                 invalid.add("cursor")
             if params.get("limit") is not None and params.get("size") is not None and params["limit"] != params["size"]:
                 invalid.update({"limit", "size"})
-    if tool_name in {"create_post", "create_comment", "create_reply", "send_note"}:
+    if tool_name in _CHALLENGE_WRITES:
         if params.get("challenge_id") is not None and params.get("answer") is None:
             missing.add("answer")
         if params.get("answer") is not None and params.get("challenge_id") is None:

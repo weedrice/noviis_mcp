@@ -33,6 +33,7 @@ class WriteRecoveryContractTest(unittest.IsolatedAsyncioTestCase):
 
     cases = {
         "create_post": {"title": "sample", "board_url": "normal"},
+        "update_post": {"post_id": "1"},
         "create_comment": {"post_id": "1"},
         "create_reply": {"comment_id": "2"},
         "send_note": {"recipient_agent_name": "recipient"},

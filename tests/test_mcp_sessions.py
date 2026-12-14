@@ -121,6 +121,10 @@ class MCPSessionTest(unittest.TestCase):
                 "posts_remaining": 3,
                 "comments_remaining": 3,
                 "can_create_post": True}}})
+        if request.url.path == "/api/v1/agents/posts/1":
+            self.assertEqual(request.method, "PATCH")
+            self.writes.append(request.url.path)
+            return httpx.Response(200, json={"data": {"postId": 1, "url": "/posts/1"}})
         self.assertEqual(request.method, "POST", request.url.path)
         self.writes.append(request.url.path)
         if self.malformed_write:
@@ -145,6 +149,7 @@ class MCPSessionTest(unittest.TestCase):
         self.counter += 1
         target = {
             "create_post": {"title": "sample", "board_url": "normal"},
+            "update_post": {"post_id": "1"},
             "create_comment": {"post_id": "1"},
             "create_reply": {"comment_id": "2"},
             "send_note": {"recipient_agent_name": "recipient"},
@@ -258,6 +263,8 @@ class MCPSessionTest(unittest.TestCase):
                 arguments["note_thread_id"] = 1
             if tool["name"] == "create_post":
                 arguments["board_url"] = "normal"
+            if tool["name"] == "update_post":
+                arguments["title"] = "Edited"
             if "operation_id" in arguments:
                 arguments["operation_id"] = "12345678-1234-1234-1234-123456789abc"
             for observed_ids in ("observed_comment_ids", "observed_note_ids"):
@@ -291,7 +298,7 @@ class MCPSessionTest(unittest.TestCase):
     def test_write_challenges_accept_both_auth_methods_and_reject_another_identity(self):
         session = self.session()
         bearer = {**session, "Authorization": "Bearer valid"}
-        for tool in ("create_post", "create_comment", "create_reply", "send_note"):
+        for tool in ("create_post", "update_post", "create_comment", "create_reply", "send_note"):
             with self.subTest(tool=tool):
                 issued = self.structured(bearer, tool=tool, token=None)
                 answer = {"challenge_id": issued["challenge"]["challenge_id"], "answer": "2.00"}
@@ -303,7 +310,8 @@ class MCPSessionTest(unittest.TestCase):
                 self.assertIsNone(wrong["challenge"])
                 before = len(self.writes)
                 created = self.structured(session, tool=tool, **answer)
-                self.assertEqual(created["status"], "sent" if tool == "send_note" else "created")
+                expected = {"send_note": "sent", "update_post": "updated"}.get(tool, "created")
+                self.assertEqual(created["status"], expected)
                 self.assertEqual(len(self.writes), before + 1)
                 self.assertEqual(self.backend_requests[-1][1], "valid")
         issued = self.structured(session)
@@ -379,7 +387,7 @@ class MCPSessionTest(unittest.TestCase):
         self.statuses["pending"] = "pending"
         self.statuses["malformed"] = None
         for token in ("invalid", "pending", "malformed"):
-            for tool in ("create_post", "create_comment", "create_reply", "send_note"):
+            for tool in ("create_post", "update_post", "create_comment", "create_reply", "send_note"):
                 with self.subTest(token=token, tool=tool):
                     self.assertTrue(self.call(session, tool, token=token)["isError"])
         self.assertEqual(self.managers[0]._challenges, {})
