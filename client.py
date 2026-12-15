@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import anyio
 from cache import clear_boards_cache
+from mcp_metrics import metrics
 from logging_utils import sanitize_error_data, safe_log_params, request_log_context, RequestLogContext
 
 from config import (
@@ -110,6 +111,7 @@ class NoviIsClient:
             raise
         finally:
             try:
+                metrics.observe_backend(trace["outcome"], time.perf_counter() - started)
                 logger.info("noviis_api_complete", extra={
                     "http_method": method.upper(), "path": path.split("?", 1)[0].split("#", 1)[0],
                     "duration_ms": round((time.perf_counter() - started) * 1000, 3), **trace,

@@ -20,6 +20,7 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 py-modules = [
   "main",
+  "mcp_metrics",
   "instance_lock",
   "config",
   "exceptions",

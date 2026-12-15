@@ -3,11 +3,13 @@ from __future__ import annotations
 import atexit
 from dataclasses import dataclass, replace
 from typing import Any
+import time
 
 import uvicorn
-from tools.annotations import AnnotatedMCPServer
+from tools.annotations import AnnotatedMCPServer, READ_ONLY_TOOLS, WRITE_TOOLS
 import anyio
 from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult
 from mcp.server.context import ServerRequestContext, CallNext
 from mcp.server.transport_security import TransportSecuritySettings
 
@@ -18,6 +20,7 @@ from config import (
     MCP_MAX_CONCURRENT_REQUESTS, MCP_REQUEST_LIMIT, MCP_REQUEST_WINDOW_SECONDS, MCP_REQUEST_TIMEOUT_SECONDS,
 )
 from instance_lock import PIDLock
+from mcp_metrics import metrics
 from logging_utils import build_uvicorn_log_config, configure_logging
 from tools import (
     register_activity_tools,
@@ -46,7 +49,26 @@ class AppRuntime:
 pid_lock = PIDLock(LOCK_FILE_PATH)
 
 
+async def observe_tool_call(ctx: ServerRequestContext, call_next: CallNext):
+    if ctx.method != "tools/call" or ctx.request_id is None:
+        return await call_next(ctx)
+    name = (ctx.params or {}).get("name")
+    started = time.perf_counter()
+    success = False
+    try:
+        result = await call_next(ctx)
+        match result:
+            case CallToolResult(is_error=True) | {"isError": True} | None:
+                pass
+            case _:
+                success = True
+        return result
+    finally:
+        metrics.observe_tool(name, success, time.perf_counter() - started)
+
+
 def create_mcp_server() -> MCPServer:
+    metrics.register_tools(READ_ONLY_TOOLS | WRITE_TOOLS)
     # SDK 2.x lifespans are server-wide. Only challenge state is shared;
     # backend clients and cancellation scopes belong to individual messages.
     challenge_manager = ChallengeManager()
@@ -71,7 +93,7 @@ def create_mcp_server() -> MCPServer:
         version=package_version(),
         instructions=MCP_SERVER_INSTRUCTIONS,
         log_level=LOG_LEVEL,
-        middleware=[request_runtime],
+        middleware=[observe_tool_call, request_runtime],
     )
     register_auth_tools(mcp)
     register_guide_tools(mcp)
