@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 import math
 import logging
+import re
 import time
 
 import anyio
@@ -15,9 +16,11 @@ from mcp.types import INVALID_PARAMS, jsonrpc_message_adapter
 from pydantic import ValidationError
 from starlette._utils import get_route_path
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from cache import boards_cache_bytes
 from logging_utils import RequestLogContext, request_log_context
+from mcp_metrics import metrics
 
 
 logger = logging.getLogger(__name__)
@@ -30,6 +33,24 @@ class RequestLifetime:
 
 
 current_request: ContextVar[RequestLifetime | None] = ContextVar("mcp_request_lifetime", default=None)
+
+
+def _metrics_response(scope: Scope, active: int) -> Response:
+    request = Request(scope)
+    hosts = request.headers.getlist("host")
+    if (
+        request.method != "GET"
+        or request.client is None
+        or request.client.host not in {"127.0.0.1", "::1"}
+        or len(hosts) != 1
+        or not re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::[0-9]{1,5})?", hosts[0])
+        or any(key in request.headers for key in ("forwarded", "x-forwarded-for", "x-real-ip", "origin"))
+    ):
+        return Response(status_code=404)
+    return Response(
+        metrics.render(active=active, cache_bytes=boards_cache_bytes()),
+        headers={"Content-Type": "text/plain; version=0.0.4; charset=utf-8", "Cache-Control": "no-store"},
+    )
 
 
 class RequestLimitMiddleware:
@@ -49,6 +70,10 @@ class RequestLimitMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
+            return
+        # Scrapes must remain available during overload and consume no MCP admission slots.
+        if scope.get("path") == "/metrics":
+            await _metrics_response(scope, self.active)(scope, receive, send)
             return
         context = RequestLogContext()
         context_token = request_log_context.set(context)
@@ -104,6 +129,7 @@ class RequestLimitMiddleware:
             self.started.popleft()
         if self.active >= self.max_concurrent or len(self.started) >= self.request_limit:
             trace["outcome"] = "overloaded"
+            metrics.rejections["rate_limit" if len(self.started) >= self.request_limit else "concurrency"] += 1
             retry_after = 1 if len(self.started) < self.request_limit else max(1, math.ceil(self.started[0] + self.window_seconds - now))
             await JSONResponse({"error": "mcp_request_limit"}, status_code=429,
                                headers={"Retry-After": str(retry_after)})(scope, receive, send)
@@ -134,6 +160,7 @@ class RequestLimitMiddleware:
                 await self.app(scope, receive, track_send)
             if deadline.cancel_called:
                 trace["outcome"] = "timeout"
+                metrics.rejections["timeout"] += 1
                 if lifetime.cancel is not None:
                     lifetime.cancel()
                 # A slow reader must not indefinitely hold an admission slot
@@ -247,4 +274,5 @@ class RequestSizeLimitMiddleware:
         return True
 
     async def _too_large(self, scope: Scope, receive: Receive, send: Send) -> None:
+        metrics.rejections["body_size"] += 1
         await JSONResponse({"error": "request_too_large"}, status_code=413)(scope, receive, send)

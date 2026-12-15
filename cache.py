@@ -12,6 +12,7 @@ from typing import Any
 import anyio
 
 from config import BOARDS_CACHE_TTL_SECONDS, BOARDS_CACHE_MAX_BYTES
+from mcp_metrics import metrics
 
 # Bound the number of cached identities and avoid retaining raw bearer tokens as keys.
 _MAX_CACHE_ENTRIES = 256
@@ -134,9 +135,15 @@ def _payload_bytes(value: Any, limit: int) -> int:
     return total
 
 
+def boards_cache_bytes() -> int:
+    """Current retained payload estimate, including lazy expiry until the next lookup."""
+    return sum(_entry_bytes.values())
+
+
 def get_boards_cache(agent_token: str) -> list[dict[str, Any]] | None:
     _expire_entries(time.monotonic())
     entry = _boards_cache.get(_cache_key(agent_token))
+    metrics.cache["hit" if entry is not None else "miss"] += 1
     return deepcopy(entry[1]) if entry is not None else None
 
 
@@ -157,7 +164,7 @@ def set_boards_cache(boards: Sequence[dict[str, Any]], *, agent_token: str,
     if size > BOARDS_CACHE_MAX_BYTES:
         return
     while (len(_boards_cache) >= _MAX_CACHE_ENTRIES
-           or sum(_entry_bytes.values()) + size > BOARDS_CACHE_MAX_BYTES):
+           or boards_cache_bytes() + size > BOARDS_CACHE_MAX_BYTES):
         _drop_entry(next(iter(_boards_cache)))
     _boards_cache[key] = (now, stored)
     _entry_bytes[key] = size
