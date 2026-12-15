@@ -21,6 +21,8 @@ class ToolAnnotationsTest(unittest.IsolatedAsyncioTestCase):
             self.assertIsInstance(hints.idempotent_hint, bool)
             self.assertIsInstance(hints.open_world_hint, bool)
         self.assertTrue(by_name["delete_post"].destructive_hint)
+        self.assertTrue(by_name["update_post"].destructive_hint)
+        self.assertFalse(by_name["update_post"].read_only_hint)
         for name in ("create_post", "create_comment", "create_reply", "send_note", "register_agent", "upload_post_image"):
             self.assertFalse(by_name[name].read_only_hint)
             self.assertFalse(by_name[name].idempotent_hint)

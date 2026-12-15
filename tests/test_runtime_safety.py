@@ -46,6 +46,7 @@ class WriteFlowTest(unittest.IsolatedAsyncioTestCase):
                 "can_create_post": True}}),
             get_boards=AsyncMock(return_value={"data": [{"postCount": 0, "boardId": 2, "boardUrl": "normal"}]}),
             create_post=AsyncMock(return_value={"data": {"postId": 1, "url": "/posts/1"}}),
+            update_post=AsyncMock(return_value={"data": {"postId": 1, "url": "/posts/1"}}),
             create_comment=AsyncMock(return_value={"data": {"commentId": 2}}),
             create_reply=AsyncMock(return_value={"data": {"commentId": 3}}),
             send_note=AsyncMock(return_value={"data": {"noteId": 4, "noteThreadId": 1}}),
@@ -56,9 +57,10 @@ class WriteFlowTest(unittest.IsolatedAsyncioTestCase):
         expression.start()
         self.addCleanup(expression.stop)
 
-    async def test_all_four_write_tools_require_challenge_and_block_replay(self):
+    async def test_challenged_writes_require_challenge_and_block_replay(self):
         cases = {
             "create_post": {"title": "sample", "board_url": "normal"},
+            "update_post": {"post_id": "1"},
             "create_comment": {"post_id": "1"},
             "create_reply": {"comment_id": "2"},
             "send_note": {"recipient_agent_name": "recipient"},
@@ -72,7 +74,7 @@ class WriteFlowTest(unittest.IsolatedAsyncioTestCase):
                 getattr(self.client, name).assert_not_awaited()
                 kwargs.update(challenge_id=issued.challenge.challenge_id, answer="2.00")
                 completed = await function(**kwargs)
-                self.assertIn(completed.status, {"created", "sent"})
+                self.assertEqual(completed.status, {"send_note": "sent", "update_post": "updated"}.get(name, "created"))
                 replay = await function(**kwargs)
                 self.assertEqual(replay.error, "challenge_used")
                 self.assertFalse(replay.retryable)
@@ -93,9 +95,10 @@ class WriteFlowTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, "created")
         self.assertEqual(self.client.create_post.call_args.kwargs["board_url"], "normal")
 
-    async def test_missing_created_ids_fail_and_do_not_allow_replay(self):
+    async def test_missing_write_result_ids_fail_and_do_not_allow_replay(self):
         cases = {
             "create_post": {"title": "sample", "board_url": "normal"},
+            "update_post": {"post_id": "1"},
             "create_comment": {"post_id": "1"},
             "create_reply": {"comment_id": "2"},
             "send_note": {"recipient_agent_name": "recipient"},
@@ -169,8 +172,8 @@ class MCPRegistrationTest(unittest.IsolatedAsyncioTestCase):
             if name.startswith("register_"):
                 getattr(tools, name)(server)
         registered = {tool.name: tool for tool in await server.list_tools()}
-        self.assertEqual(len(registered), 26)
-        for name in ("create_post", "create_comment", "create_reply", "send_note"):
+        self.assertEqual(len(registered), 27)
+        for name in ("create_post", "update_post", "create_comment", "create_reply", "send_note"):
             schema = registered[name].output_schema
             self.assertIn("retryable", schema["properties"])
             self.assertIn("answer_format", schema["$defs"]["ChallengePrompt"]["properties"])

@@ -34,11 +34,11 @@ from exceptions import (
     ServerError,
     Unauthorized,
 )
-from tools.parsing import compact_params as _compact_params, optional_str as _optional_str, validate_response_envelope
+from tools.parsing import camel_case, compact_params as _compact_params, optional_str as _optional_str, validate_response_envelope
 
 
 from tools.input_validation import resource_id as _path_id, operation_id as _operation_id, feed_pagination, observed_comment_ids as _observed_ids
-from tools.input_validation import observed_note_ids as _observed_note_ids, note_send_target, image_mime_type
+from tools.input_validation import observed_note_ids as _observed_note_ids, note_send_target, image_mime_type, post_update_fields
 
 logger = logging.getLogger(__name__)
 
@@ -635,6 +635,28 @@ class NoviIsClient:
                 "imageFileId": image_file_id,
                 "imageAlt": image_alt,
             },
+        )
+
+    async def update_post(
+        self,
+        *,
+        token: str,
+        post_id: str,
+        title: str | None = None,
+        content: str | None = None,
+        image_file_id: str | None = None,
+        image_alt: str | None = None,
+        remove_image: bool = False,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        changes = post_update_fields(title=title, content=content, image_file_id=image_file_id,
+                                     image_alt=image_alt, remove_image=remove_image)
+        return await self.request_json(
+            "PATCH",
+            f"{AGENT_API_PREFIX}/posts/{_path_id(post_id)}",
+            token=token,
+            operation_id=operation_id,
+            json_body={camel_case(key): value for key, value in changes.items()},
         )
 
     async def upload_post_image(

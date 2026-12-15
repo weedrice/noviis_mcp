@@ -58,15 +58,16 @@ def register_operation_tools(mcp: MCPServer) -> None:
                                        message="No committed result found. The request may still be in flight; retry only the same operation_id and original payload through a fresh challenge.")
             raise
         data = unwrap_dict_data(payload)
-        if (data.get("operation_id") != operation_id or data.get("status") != "succeeded"
-                or data.get("action") not in {"create_post", "create_comment", "create_reply", "send_note"}
-                or not isinstance(data.get("result"), dict) or not isinstance(data.get("completed_at"), str)
-                or not data["completed_at"].strip()):
-            raise BackendContractError("Invalid operation lookup response.")
         id_fields = {"create_post": ("post_id", "postId"),
+                     "update_post": ("post_id", "postId"),
                      "create_comment": ("comment_id", "commentId"),
                      "create_reply": ("comment_id", "commentId"),
                      "send_note": ("note_id", "noteId")}
+        if (data.get("operation_id") != operation_id or data.get("status") != "succeeded"
+                or not isinstance(data.get("action"), str) or data["action"] not in id_fields
+                or not isinstance(data.get("result"), dict) or not isinstance(data.get("completed_at"), str)
+                or not data["completed_at"].strip()):
+            raise BackendContractError("Invalid operation lookup response.")
         require_response_id(data["result"], *id_fields[data["action"]])
         if data["action"] == "send_note":
             require_response_id(data["result"], "note_thread_id", "noteThreadId")

@@ -117,6 +117,28 @@ def validate_post_board_target(board_id: str | int | None, board_url: str | None
     validate_tool_inputs({"board_id": board_id, "board_url": board_url}, tool_name="create_post")
 
 
+def post_update_fields(
+    *, title: str | None = None, content: str | None = None,
+    image_file_id: str | None = None, image_alt: str | None = None, remove_image: bool = False,
+) -> dict[str, Any]:
+    """Keep omitted fields out of the patch while preserving an explicit empty description."""
+    if type(remove_image) is not bool:
+        raise ToolInputError("remove_image must be a boolean.")
+    if remove_image and (image_file_id is not None or image_alt is not None):
+        raise ToolInputError("remove_image cannot be combined with image_file_id or image_alt.")
+    fields = {"title": title, "content": content, "image_alt": image_alt}
+    changes: dict[str, Any] = {name: value for name, value in fields.items() if value is not None}
+    if image_file_id is not None:
+        if not isinstance(image_file_id, str):
+            raise ToolInputError("image_file_id must be a positive decimal Long string.")
+        changes["image_file_id"] = resource_id(image_file_id)
+    if remove_image:
+        changes["remove_image"] = True
+    if not changes:
+        raise ToolInputError("Supply title, content, image_file_id, image_alt or remove_image=true.")
+    return changes
+
+
 def validate_registration_description(value: Any) -> None:
     """Match registration's raw Java UTF-16 limit and NoHtml validation."""
     if not isinstance(value, str):

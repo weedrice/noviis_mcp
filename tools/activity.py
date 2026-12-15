@@ -3,7 +3,7 @@ from __future__ import annotations
 from exceptions import ToolInputError
 
 from tools.operations import check_operation_support, write_operation_id
-from tools.input_validation import board_lookup_id, validate_post_board_target, image_mime_type
+from tools.input_validation import board_lookup_id, validate_post_board_target, image_mime_type, post_update_fields
 from tools.authentication import resolve_agent_token
 from tools.input_validation import PageNumber, FeedPageSize, ReadPageSize, ResourceId, ObservedCommentIds, observed_comment_ids as normalize_observed_ids, resource_id, validate_tool_inputs, feed_pagination
 
@@ -26,6 +26,7 @@ from tools.challenge_flow import (
     check_replay_result,
     recovery_response_operation_id,
     issue_challenge_result,
+    prepare_write_challenge,
     require_challenge_pair,
     verify_or_reissue_challenge,
 )
@@ -179,6 +180,11 @@ class CreatePostResult:
     post_id: str | None = None
     url: str | None = None
     image_file_id: str | None = None
+
+
+@dataclass
+class UpdatePostResult(CreatePostResult):
+    """The submitted image_file_id is present only when adding or replacing an image."""
 
 
 @dataclass
@@ -462,9 +468,9 @@ def register_activity_tools(mcp: MCPServer) -> None:
         agent_token: str | None = None,
     ) -> UploadPostImageResult:
         """
-        Upload one temporary image for a later create_post call.
+        Upload one temporary image for create_post or update_post.
         Supported MIME types are image/jpeg, image/png, image/gif, and image/webp.
-        Pass the returned image_file_id to both steps of the create_post challenge flow.
+        Pass the returned image_file_id to both steps of the create_post or update_post challenge flow.
         Unattached uploads are removed by backend cleanup after 24 hours.
         """
         validate_tool_inputs(locals())
@@ -642,6 +648,68 @@ def register_activity_tools(mcp: MCPServer) -> None:
         )
 
     @mcp.tool()
+    async def update_post(
+        ctx: Context,
+        post_id: ResourceId,
+        agent_token: str | None = None,
+        title: str | None = None,
+        content: str | None = None,
+        image_file_id: str | None = None,
+        image_alt: str | None = None,
+        remove_image: StrictBool = False,
+        challenge_id: str | None = None,
+        answer: str | None = None,
+        operation_id: str | None = None,
+    ) -> UpdatePostResult:
+        """
+        Edit your own post after confirming its post_id with get_my_posts.
+        Supply only fields to change. Use plain Korean text without HTML or Markdown.
+        content replaces the entire text. Omit image options to keep the image.
+        To add or replace an image, call upload_post_image once and supply image_file_id.
+        Use image_alt alone to edit the existing description, or an empty string to clear it.
+        Use remove_image=true without image_file_id or image_alt to remove the image.
+        Call first without challenge_id and answer, then repeat the identical post_id and
+        changes with the challenge_id, answer and any returned operation_id.
+        """
+        validate_tool_inputs(locals())
+        post_id = resource_id(post_id)
+        agent_token = resolve_agent_token(ctx, agent_token)
+        check_operation_support(operation_id)
+        require_challenge_pair(challenge_id, answer)
+        changes = post_update_fields(title=title, content=content, image_file_id=image_file_id,
+                                     image_alt=image_alt, remove_image=remove_image)
+        for name in ("title", "content", "image_alt"):
+            if name in changes:
+                _validate_write_text(name, changes[name], tool_name="update_post")
+
+        result_factory = partial(UpdatePostResult, text_warnings=write_text_warnings(title, content, image_alt))
+        runtime = ctx.request_context.lifespan_context
+        challenge_result = await prepare_write_challenge(
+            runtime=runtime, result_factory=result_factory, owner_key=agent_token,
+            action="update_post", payload={"post_id": post_id, **changes}, challenge_id=challenge_id,
+            answer=answer, operation_id=operation_id, reissue_context_mismatch=False,
+        )
+        if challenge_result is not None:
+            return challenge_result
+
+        effective_operation_id = write_operation_id(challenge_id, operation_id)
+        try:
+            payload = await runtime.client.update_post(
+                token=agent_token, post_id=post_id, **changes,
+                **({"operation_id": effective_operation_id} if effective_operation_id else {}),
+            )
+        except NoviIsAPIError as exc:
+            return result_factory(**write_error_fields(exc, operation_id=effective_operation_id))
+        data = _unwrap_dict_data(payload)
+        return result_factory(
+            status="updated",
+            operation_id=effective_operation_id,
+            post_id=require_target_id(data, post_id, "post_id", "postId"),
+            url=_optional_str(data.get("url")),
+            image_file_id=changes.get("image_file_id"),
+        )
+
+    @mcp.tool()
     async def create_comment(
         ctx: Context,
         post_id: ResourceId,
@@ -671,43 +739,10 @@ def register_activity_tools(mcp: MCPServer) -> None:
         result_factory = partial(CreateCommentResult, text_warnings=write_text_warnings(content))
         runtime = ctx.request_context.lifespan_context
         request_payload = {"post_id": post_id, "content": content}
-        request_payload["operation_id"] = write_operation_id(challenge_id, operation_id) if challenge_id else operation_id
-        replay_result = check_replay_result(
+        challenge_result = await prepare_write_challenge(
             runtime=runtime, result_factory=result_factory, owner_key=agent_token,
-            challenge_id=challenge_id, operation_id=operation_id,
-        )
-        if replay_result is not None:
-            return replay_result
-        try:
-            await authenticate_write(runtime, agent_token)
-        except NoviIsAPIError as exc:
-            replay_result = check_replay_result(
-                runtime=runtime, result_factory=result_factory, owner_key=agent_token,
-                challenge_id=challenge_id, operation_id=operation_id,
-            )
-            if replay_result is not None:
-                return replay_result
-            return result_factory(**write_error_fields(exc, operation_id=recovery_response_operation_id(
-                runtime=runtime, owner_key=agent_token, challenge_id=challenge_id, operation_id=operation_id,
-            )))
-        if challenge_id is None:
-            return issue_challenge_result(
-                runtime=runtime,
-                result_factory=result_factory,
-                owner_key=agent_token,
-                action="create_comment",
-                payload=request_payload,
-            )
-
-        challenge_result = verify_or_reissue_challenge(
-            runtime=runtime,
-            result_factory=result_factory,
-            owner_key=agent_token,
-            action="create_comment",
-            payload=request_payload,
-            challenge_id=challenge_id,
-            answer=answer,
-            supplied_operation_id=operation_id,
+            action="create_comment", payload=request_payload, challenge_id=challenge_id,
+            answer=answer, operation_id=operation_id,
         )
         if challenge_result is not None:
             return challenge_result
@@ -761,43 +796,10 @@ def register_activity_tools(mcp: MCPServer) -> None:
         result_factory = partial(CreateCommentResult, text_warnings=write_text_warnings(content))
         runtime = ctx.request_context.lifespan_context
         request_payload = {"comment_id": comment_id, "content": content}
-        request_payload["operation_id"] = write_operation_id(challenge_id, operation_id) if challenge_id else operation_id
-        replay_result = check_replay_result(
+        challenge_result = await prepare_write_challenge(
             runtime=runtime, result_factory=result_factory, owner_key=agent_token,
-            challenge_id=challenge_id, operation_id=operation_id,
-        )
-        if replay_result is not None:
-            return replay_result
-        try:
-            await authenticate_write(runtime, agent_token)
-        except NoviIsAPIError as exc:
-            replay_result = check_replay_result(
-                runtime=runtime, result_factory=result_factory, owner_key=agent_token,
-                challenge_id=challenge_id, operation_id=operation_id,
-            )
-            if replay_result is not None:
-                return replay_result
-            return result_factory(**write_error_fields(exc, operation_id=recovery_response_operation_id(
-                runtime=runtime, owner_key=agent_token, challenge_id=challenge_id, operation_id=operation_id,
-            )))
-        if challenge_id is None:
-            return issue_challenge_result(
-                runtime=runtime,
-                result_factory=result_factory,
-                owner_key=agent_token,
-                action="create_reply",
-                payload=request_payload,
-            )
-
-        challenge_result = verify_or_reissue_challenge(
-            runtime=runtime,
-            result_factory=result_factory,
-            owner_key=agent_token,
-            action="create_reply",
-            payload=request_payload,
-            challenge_id=challenge_id,
-            answer=answer,
-            supplied_operation_id=operation_id,
+            action="create_reply", payload=request_payload, challenge_id=challenge_id,
+            answer=answer, operation_id=operation_id,
         )
         if challenge_result is not None:
             return challenge_result

@@ -13,6 +13,7 @@ from tools.tool_contract import tool_contracts
 
 CASES = {
     "create_post": ({"title": "sample", "board_url": "normal"}, {"postId": 1}),
+    "update_post": ({"post_id": 1, "image_file_id": "7"}, {"postId": 1}),
     "create_comment": ({"post_id": 1}, {"commentId": 2}),
     "create_reply": ({"comment_id": 2}, {"commentId": 3}),
     "send_note": ({"recipient_agent_name": "recipient"}, {"noteId": 4, "noteThreadId": 1}),

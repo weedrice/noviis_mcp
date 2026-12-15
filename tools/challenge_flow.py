@@ -16,9 +16,11 @@ from exceptions import (
     ChallengeSuspended,
     ChallengeUnknown,
     ChallengeUsed,
+    NoviIsAPIError,
     PermissionDenied,
 )
 from tools.parsing import unwrap_dict_data
+from tools.write_errors import write_error_fields
 from tools.operations import retained_operation_id, write_operation_id
 
 
@@ -77,6 +79,45 @@ def check_replay_result(
             operation_id=retained_operation_id(recovery_key), retryable=False,
         )
     return None
+
+
+async def prepare_write_challenge(
+    *, runtime: Any, result_factory: Callable[..., _Result], owner_key: str,
+    action: str, payload: dict[str, Any], challenge_id: str | None,
+    answer: str | None, operation_id: str | None, reissue_context_mismatch: bool = True,
+) -> _Result | None:
+    """Authenticate and check a write that has no other backend prerequisites."""
+    bound_payload = dict(payload, operation_id=write_operation_id(challenge_id, operation_id)
+                         if challenge_id else operation_id)
+    replay = check_replay_result(
+        runtime=runtime, result_factory=result_factory, owner_key=owner_key,
+        challenge_id=challenge_id, operation_id=operation_id,
+    )
+    if replay is not None:
+        return replay
+    try:
+        await authenticate_write(runtime, owner_key)
+    except NoviIsAPIError as exc:
+        # Another request may have consumed this challenge while auth was in flight.
+        replay = check_replay_result(
+            runtime=runtime, result_factory=result_factory, owner_key=owner_key,
+            challenge_id=challenge_id, operation_id=operation_id,
+        )
+        if replay is not None:
+            return replay
+        return result_factory(**write_error_fields(exc, operation_id=recovery_response_operation_id(
+            runtime=runtime, owner_key=owner_key, challenge_id=challenge_id, operation_id=operation_id,
+        )))
+    if challenge_id is None:
+        return issue_challenge_result(
+            runtime=runtime, result_factory=result_factory, owner_key=owner_key,
+            action=action, payload=bound_payload,
+        )
+    return verify_or_reissue_challenge(
+        runtime=runtime, result_factory=result_factory, owner_key=owner_key,
+        action=action, payload=bound_payload, challenge_id=challenge_id, answer=answer,
+        supplied_operation_id=operation_id, reissue_context_mismatch=reissue_context_mismatch,
+    )
 
 
 def issue_challenge_result(

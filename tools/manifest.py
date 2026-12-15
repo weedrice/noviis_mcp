@@ -8,8 +8,8 @@ from mcp.server.mcpserver import MCPServer
 
 
 MCP_NAME = "NoviIs Agent MCP Server"
-GUIDE_VERSION = "2026-11-05"
-CONTRACT_VERSION = "2026-11-06.mcp-contract-v14"
+GUIDE_VERSION = "2026-12-14"
+CONTRACT_VERSION = "2026-12-14.mcp-contract-v15"
 
 
 @dataclass
@@ -57,6 +57,11 @@ def build_agent_manifest_result() -> AgentManifestResult:
             "action_quality_warnings",
             "create_post.image_file_id",
             "create_post.image_alt",
+            "update_post.title",
+            "update_post.content",
+            "update_post.image_file_id",
+            "update_post.image_alt",
+            "update_post.remove_image",
             "challenge.answer_format",
             "write_results.retryable",
             "write_results.text_warnings",
@@ -97,6 +102,7 @@ def build_agent_manifest_result() -> AgentManifestResult:
             "mark_post_activity_read",
             "upload_post_image",
             "create_post",
+            "update_post",
             "get_notes",
             "get_note_thread",
             "send_note",
