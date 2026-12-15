@@ -24,8 +24,9 @@ class _Latency:
             if seconds <= bound:
                 self.counts[i] += 1
 
-    def samples(self, name: str) -> list[str]:
+    def samples(self, name: str, description: str) -> list[str]:
         return [
+            f"# HELP {name} {description}",
             f"# TYPE {name} histogram",
             *(f'{name}_bucket{{le="{bound}"}} {count}' for bound, count in zip(self.bounds, self.counts)),
             f'{name}_bucket{{le="+Inf"}} {self.count}',
@@ -88,35 +89,53 @@ class Metrics:
 
     def render(self, *, active: int, cache_bytes: int) -> str:
         lines = [
+            "# HELP process_start_time_seconds Process start time in seconds since the Unix epoch.",
             "# TYPE process_start_time_seconds gauge",
             f"process_start_time_seconds {self.start_time}",
+            "# HELP process_cpu_seconds_total CPU time consumed by the process in seconds.",
             "# TYPE process_cpu_seconds_total counter",
             f"process_cpu_seconds_total {time.process_time()}",
         ]
         rss = _resident_bytes()
         if rss is not None:
-            lines += ["# TYPE process_resident_memory_bytes gauge", f"process_resident_memory_bytes {rss}"]
+            lines += [
+                "# HELP process_resident_memory_bytes Current process resident memory in bytes.",
+                "# TYPE process_resident_memory_bytes gauge",
+                f"process_resident_memory_bytes {rss}",
+            ]
         lines += [
+            "# HELP python_gc_collections_total Python garbage collections by generation.",
             "# TYPE python_gc_collections_total counter",
             *(f'python_gc_collections_total{{generation="{i}"}} {stats["collections"]}'
               for i, stats in enumerate(gc.get_stats())),
+            "# HELP noviis_mcp_requests_in_flight Admitted HTTP requests currently in progress.",
             "# TYPE noviis_mcp_requests_in_flight gauge",
             f"noviis_mcp_requests_in_flight {active}",
+            "# HELP noviis_mcp_rejections_total Requests rejected or timed out by the MCP transport.",
             "# TYPE noviis_mcp_rejections_total counter",
             *(f'noviis_mcp_rejections_total{{reason="{key}"}} {value}' for key, value in self.rejections.items()),
+            "# HELP noviis_mcp_board_cache_bytes Estimated bytes retained by board cache payloads.",
             "# TYPE noviis_mcp_board_cache_bytes gauge",
             f"noviis_mcp_board_cache_bytes {cache_bytes}",
+            "# HELP noviis_mcp_board_cache_requests_total Board cache lookups by outcome.",
             "# TYPE noviis_mcp_board_cache_requests_total counter",
             *(f'noviis_mcp_board_cache_requests_total{{outcome="{key}"}} {value}' for key, value in self.cache.items()),
+            "# HELP noviis_mcp_tool_calls_total MCP tool calls by tool name and protocol outcome.",
             "# TYPE noviis_mcp_tool_calls_total counter",
             *(f'noviis_mcp_tool_calls_total{{tool="{tool}",outcome="{key}"}} {value}'
               for tool, counts in self.tools.items() for key, value in counts.items()),
-            *self.tool_latency.samples("noviis_mcp_tool_duration_seconds"),
+            *self.tool_latency.samples(
+                "noviis_mcp_tool_duration_seconds", "MCP tool call duration in seconds.",
+            ),
+            "# HELP noviis_mcp_backend_requests_total Logical backend requests by final outcome.",
             "# TYPE noviis_mcp_backend_requests_total counter",
             *(f'noviis_mcp_backend_requests_total{{outcome="{key}"}} {value}' for key, value in self.backend.items()),
+            "# HELP noviis_mcp_backend_timeouts_total Logical backend requests that ended in a timeout.",
             "# TYPE noviis_mcp_backend_timeouts_total counter",
             f"noviis_mcp_backend_timeouts_total {self.backend_timeouts}",
-            *self.backend_latency.samples("noviis_mcp_backend_duration_seconds"),
+            *self.backend_latency.samples(
+                "noviis_mcp_backend_duration_seconds", "Backend request duration in seconds including retries.",
+            ),
         ]
         return "\n".join(lines) + "\n"
 

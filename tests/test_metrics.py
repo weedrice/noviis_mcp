@@ -23,6 +23,21 @@ class MetricsTest(unittest.TestCase):
         for module in (sessions.main, client, cache, transport):
             self.enterContext(patch.object(module, "metrics", self.metrics))
 
+    def test_each_exported_family_has_one_nonempty_help_before_its_type(self):
+        for rss in (None, 4096):
+            with self.subTest(rss=rss), patch("mcp_metrics._resident_bytes", return_value=rss):
+                lines = self.metrics.render(active=0, cache_bytes=0).splitlines()
+                families = [line.split()[2] for line in lines if line.startswith("# TYPE ")]
+                descriptions = [line.split(maxsplit=3) for line in lines if line.startswith("# HELP ")]
+                self.assertEqual(len(set(families)), len(families))
+                self.assertEqual([parts[2] for parts in descriptions], families)
+                self.assertEqual("process_resident_memory_bytes" in families, rss is not None)
+                for index, line in enumerate(lines):
+                    if line.startswith("# TYPE "):
+                        name = line.split()[2]
+                        self.assertGreater(index, 0)
+                        self.assertRegex(lines[index - 1], rf"^# HELP {name} \S+")
+
     def test_get_is_loopback_only_and_never_consumes_admission_or_sdk_resources(self):
         with patch.object(sessions.main, "MCP_REQUEST_LIMIT", 1), patch.object(sessions.main, "NoviIsClient") as factory:
             app = sessions.main.create_app()
